@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  # Next.js Frontend
+  watchbot-frontend:
+    build:
+      context: ./movie-recs
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - TRAKT_CLIENT_ID=${TRAKT_CLIENT_ID}
+      - TRAKT_CLIENT_SECRET=${TRAKT_CLIENT_SECRET}
+      - TRAKT_REDIRECT_URI=${TRAKT_REDIRECT_URI}
+      - RADARR_URL=${RADARR_URL}
+      - RADARR_API_KEY=${RADARR_API_KEY}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL}
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+      - NEXTAUTH_URL=${NEXTAUTH_URL}
+      - DATABASE_URL=${DATABASE_URL}
+    volumes:
+      - ./movie-recs/.env:/app/.env:ro
+      - ./movie-recs/public:/app/public:ro
+    depends_on:
+      - trakt-mcp
+      - radarr-mcp
+    networks:
+      - watchbot-network
+    restart: unless-stopped
+
+  # Trakt MCP Server
+  trakt-mcp:
+    build:
+      context: ./trakt-mcp-py
+      dockerfile: Dockerfile
+    environment:
+      - TRAKT_CLIENT_ID=${TRAKT_CLIENT_ID}
+      - TRAKT_CLIENT_SECRET=${TRAKT_CLIENT_SECRET}
+      - TRAKT_REDIRECT_URI=${TRAKT_REDIRECT_URI}
+    volumes:
+      - ./trakt-mcp-py/.env:/app/.env:ro
+      - trakt-data:/app/data
+    networks:
+      - watchbot-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Radarr MCP Server
+  radarr-mcp:
+    build:
+      context: ./radarr-mcp
+      dockerfile: Dockerfile
+    environment:
+      - RADARR_URL=${RADARR_URL}
+      - RADARR_API_KEY=${RADARR_API_KEY}
+    volumes:
+      - ./radarr-mcp/.env:/app/.env:ro
+      - radarr-data:/app/data
+    networks:
+      - watchbot-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx Reverse Proxy (Optional)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - watchbot-frontend
+    networks:
+      - watchbot-network
+    restart: unless-stopped
+    profiles:
+      - production
+
+volumes:
+  trakt-data:
+    driver: local
+  radarr-data:
+    driver: local
+
+networks:
+  watchbot-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

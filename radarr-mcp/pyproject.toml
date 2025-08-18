@@ -1,0 +1,10 @@
+[project]
+name = "radarr-mcp"
+version = "0.1.0"
+description = "MCP server for Radarr movie management"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastmcp>=0.1.0",
+    "httpx>=0.24.0"
+]
